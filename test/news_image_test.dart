@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:dio/dio.dart';
 import 'package:finsight/account/app_api.dart';
 import 'package:finsight/news/news_screen.dart';
@@ -7,12 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('news fetches its selected edition image as bytes', (
+  testWidgets('news shows text without requesting article images', (
     tester,
   ) async {
-    final png = base64Decode(
-      'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGOM2qfDwMDAxAAGAA+IAUiQgQ3tAAAAAElFTkSuQmCC',
-    );
     final http = Dio(BaseOptions(baseUrl: apiUrl));
     final imagePaths = <Uri>[];
     final detailPaths = <Uri>[];
@@ -32,12 +27,8 @@ void main() {
             return;
           }
           if (options.uri.path.endsWith('/image')) {
-            expect(options.responseType, ResponseType.bytes);
-            expect(options.headers['Authorization'], 'Bearer access');
             imagePaths.add(options.uri);
-            handler.resolve(
-              Response(requestOptions: options, data: png, statusCode: 200),
-            );
+            handler.resolve(Response(requestOptions: options, statusCode: 200));
             return;
           }
           final article = {
@@ -93,20 +84,15 @@ void main() {
     final articleImage = find.byWidgetPredicate(
       (widget) => widget is Image && widget.semanticLabel == '기사 이미지',
     );
-    expect(articleImage, findsOneWidget);
+    expect(articleImage, findsNothing);
     await tester.tap(find.text(title));
     await tester.pumpAndSettle();
-    expect(articleImage, findsOneWidget);
-    expect(imagePaths, hasLength(2));
+    expect(articleImage, findsNothing);
+    expect(imagePaths, isEmpty);
     expect(detailPaths.single.queryParameters, {
       'edition': '2026-11-11',
       'revision': '2',
     });
-    for (final uri in imagePaths) {
-      expect(uri.path, '/api/v1/news/news-test/image');
-      expect(uri.queryParameters, {'edition': '2026-11-11', 'revision': '2'});
-    }
-
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 640);
     tester.view.padding = const FakeViewPadding(top: 44, bottom: 34);
@@ -117,10 +103,6 @@ void main() {
     expect(find.text(title).hitTestable(), findsOneWidget);
     final originalLink = find.text('기사 원문 보기');
     await tester.scrollUntilVisible(originalLink, 160);
-    for (final name in ['news-connection', 'news-small-action']) {
-      final artwork = find.image(AssetImage('assets/illustrations/$name.png'));
-      expect(tester.getSize(artwork), const Size.square(44));
-    }
     await Scrollable.ensureVisible(tester.element(originalLink), alignment: .5);
     await tester.pumpAndSettle();
     expect(originalLink.hitTestable(), findsOneWidget);

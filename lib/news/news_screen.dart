@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -11,9 +9,32 @@ import '../design/status_message.dart';
 import '../design/finsight_wordmark.dart';
 import '../design/tokens.dart';
 import '../shared/request_id.dart';
-import 'news_article_image.dart';
 
 const _path = '/api/v1/news';
+
+const _newsSourceHosts = {
+  'www.hankyung.com',
+  'apply.lh.or.kr',
+  'www.myhome.go.kr',
+  'm.myhome.go.kr',
+  'www.molit.go.kr',
+  'molit.go.kr',
+  'www.bok.or.kr',
+  'ecos.bok.or.kr',
+  'kosis.kr',
+  'www.korea.kr',
+  'korea.kr',
+  'www.fsc.go.kr',
+  'fsc.go.kr',
+  'www.moel.go.kr',
+  'moel.go.kr',
+  'www.mohw.go.kr',
+  'mohw.go.kr',
+  'www.bokjiro.go.kr',
+  'm.bokjiro.go.kr',
+  'bokjiro.go.kr',
+  'www.youthcenter.go.kr',
+};
 
 class NewsScreen extends StatefulWidget {
   const NewsScreen({
@@ -150,7 +171,6 @@ class _NewsScreenState extends State<NewsScreen> {
                       viewSession: _viewSession,
                     ),
                     child: _ArticleCard(
-                      api: widget.api,
                       article: article,
                       featured: index == 0,
                       open: () => _openArticle(article),
@@ -215,7 +235,9 @@ class _NewsDetailState extends State<NewsDetail> {
       final uri = Uri.tryParse(current.data!['sourceUrl'] as String);
       if (uri == null ||
           uri.scheme != 'https' ||
-          uri.host != 'www.hankyung.com' ||
+          uri.userInfo.isNotEmpty ||
+          uri.hasPort ||
+          !_newsSourceHosts.contains(uri.host) ||
           !await launchUrl(
             uri,
             mode: LaunchMode.externalApplication,
@@ -311,22 +333,6 @@ class _NewsDetailState extends State<NewsDetail> {
                           article['summary'] as String,
                           accent: true,
                         ),
-                        if (article['hasImage'] == true)
-                          Align(
-                            alignment: AlignmentDirectional.centerStart,
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 304),
-                              child: _NewsImage(
-                                key: ValueKey((
-                                  article['id'],
-                                  article['editionDate'],
-                                  article['revision'],
-                                )),
-                                api: widget.api,
-                                article: article,
-                              ),
-                            ),
-                          ),
                         const SizedBox(height: 16),
                         ContentExposure(
                           key: ValueKey((article['id'], article['revision'])),
@@ -346,12 +352,12 @@ class _NewsDetailState extends State<NewsDetail> {
                     '나에게 연결되는 이유',
                     article['reason'] as String? ??
                         '기사 내용이 내 생활비와 금융 계획에 어떤 영향을 줄지 살펴보세요.',
-                    artwork: 'assets/illustrations/news-connection.png',
+                    panel: true,
                   ),
                   _Section(
                     '오늘의 작은 행동',
                     article['action'] as String,
-                    artwork: 'assets/illustrations/news-small-action.png',
+                    panel: true,
                   ),
                   FilledButton(
                     style: FilledButton.styleFrom(
@@ -370,60 +376,6 @@ class _NewsDetailState extends State<NewsDetail> {
               );
             },
           ),
-  );
-}
-
-class _NewsImage extends StatefulWidget {
-  const _NewsImage({
-    required this.api,
-    required this.article,
-    this.thumbnail = false,
-    super.key,
-  });
-
-  final AppApi api;
-  final Map<String, dynamic> article;
-  final bool thumbnail;
-
-  @override
-  State<_NewsImage> createState() => _NewsImageState();
-}
-
-class _NewsImageState extends State<_NewsImage> {
-  late final Future<Response<Uint8List>> _load = widget.api.request<Uint8List>(
-    'GET',
-    newsArticleImagePath(
-      widget.article['id'] as String,
-      widget.article['editionDate'] as String,
-      widget.article['revision'] as int,
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) => FutureBuilder<Response<Uint8List>>(
-    future: _load,
-    builder: (context, snapshot) {
-      final bytes = snapshot.data?.data;
-      if (bytes == null) {
-        return !widget.thumbnail &&
-                snapshot.connectionState != ConnectionState.done
-            ? const AspectRatio(aspectRatio: 304 / 205)
-            : const SizedBox.shrink();
-      }
-      final picture = ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: Image.memory(
-          bytes,
-          cacheWidth: widget.thumbnail ? 160 : 960,
-          fit: BoxFit.cover,
-          semanticLabel: '기사 이미지',
-          errorBuilder: (_, _, _) => const SizedBox.shrink(),
-        ),
-      );
-      return widget.thumbnail
-          ? picture
-          : AspectRatio(aspectRatio: 304 / 205, child: picture);
-    },
   );
 }
 
@@ -470,13 +422,11 @@ class _NewsEyebrow extends StatelessWidget {
 
 class _ArticleCard extends StatelessWidget {
   const _ArticleCard({
-    required this.api,
     required this.article,
     required this.featured,
     required this.open,
   });
 
-  final AppApi api;
   final Map<String, dynamic> article;
   final bool featured;
   final VoidCallback open;
@@ -513,17 +463,6 @@ class _ArticleCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (article['hasImage'] == true) ...[
-                  AspectRatio(
-                    aspectRatio: 16 / 9,
-                    child: _NewsImage(
-                      api: api,
-                      article: article,
-                      thumbnail: true,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
                 Text(
                   article['title'] as String,
                   style: featured
@@ -553,14 +492,12 @@ class _Section extends StatelessWidget {
   const _Section(
     this.title,
     this.body, {
-    this.artwork,
     this.panel = false,
     this.accent = false,
     this.showHeading = true,
   });
   final String title;
   final String body;
-  final String? artwork;
   final bool panel;
   final bool accent;
   final bool showHeading;
@@ -588,28 +525,15 @@ class _Section extends StatelessWidget {
               ),
             ),
           if (showHeading) const SizedBox(height: 8),
-          if (panel || artwork != null)
+          if (panel)
             DecoratedBox(
               decoration: BoxDecoration(
                 color: FinsightColors.gray900,
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Padding(
-                padding: EdgeInsets.all(artwork == null ? 12 : 8),
-                child: Row(
-                  children: [
-                    if (artwork case final asset?) ...[
-                      Image.asset(
-                        asset,
-                        width: 44,
-                        height: 44,
-                        excludeFromSemantics: true,
-                      ),
-                      const SizedBox(width: 12),
-                    ],
-                    Expanded(child: bodyText),
-                  ],
-                ),
+                padding: const EdgeInsets.all(12),
+                child: bodyText,
               ),
             )
           else
@@ -647,16 +571,6 @@ class _NewsSkeleton extends StatelessWidget {
               const SizedBox(height: 8),
               const SkeletonLine(.86),
               const SizedBox(height: 16),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 304),
-                  child: const AspectRatio(
-                    aspectRatio: 304 / 205,
-                    child: SkeletonBlock(height: 205, radius: 8),
-                  ),
-                ),
-              ),
             ] else
               const SkeletonPanel(
                 child: Column(
@@ -675,7 +589,7 @@ class _NewsSkeleton extends StatelessWidget {
                 ),
               ),
             const SizedBox(height: 16),
-            SkeletonRows(count: detail ? 2 : 1, showLeading: detail),
+            SkeletonRows(count: detail ? 2 : 1, showLeading: false),
           ],
         ),
       ),
